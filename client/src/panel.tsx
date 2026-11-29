@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { abortChat, decideApproval, getTranscript, streamChat, type ChatEvent, type Skill } from './api';
 import { SlashMenu, slashState } from './slash';
+import { Markdown } from './markdown';
+import { Working } from './working';
 import { toast } from './toast';
 
 export type Item =
@@ -62,6 +64,14 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
   const [openTools, setOpenTools] = useState<Record<string, boolean>>({});
   const [slashIndex, setSlashIndex] = useState(0);
   const [served, setServed] = useState<string | null>(null);
+  const [phase, setPhase] = useState<{ label: string; since: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!phase) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [phase]);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stopRead = useRef<(() => void) | null>(null);
@@ -87,6 +97,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
 
   const apply = (e: ChatEvent) => {
     if (e.t === 'text') {
+      setPhase((p) => (p && p.label === 'Writing' ? p : { label: 'Writing', since: p?.since ?? Date.now() }));
       setItems((prev) => {
         const next = [...prev];
         // Fill the placeholder created on send, even if notices landed after it.
@@ -111,12 +122,14 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
       return;
     }
     if (e.t === 'tool') {
+      setPhase({ label: 'Running ' + e.name, since: Date.now() });
       setItems((prev) => [...prev, { kind: 'tool', id: e.id, name: e.name, args: e.args }]);
       // A file change is worth showing straight away; shell noise is not.
       if (e.name === 'edit' || e.name === 'write') setOpenTools((p) => ({ ...p, [e.id]: true }));
       return;
     }
     if (e.t === 'tool_end') {
+      setPhase((p) => (p ? { label: 'Thinking', since: p.since } : p));
       setItems((prev) =>
         prev.map((it) =>
           it.kind === 'tool' && it.id === e.id ? { ...it, preview: e.preview, ok: e.ok, ms: e.ms, diff: e.diff, patch: e.patch } : it,
@@ -125,6 +138,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
       return;
     }
     if (e.t === 'assistant_done') {
+      setPhase(null);
       setItems((prev) =>
         prev
           .map((it) => (it.kind === 'assistant' ? { ...it, streaming: false } : it))
@@ -157,6 +171,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
       return;
     }
     if (e.t === 'error') {
+      setPhase(null);
       setItems((prev) =>
         prev
           .map((it) => (it.kind === 'assistant' ? { ...it, streaming: false } : it))
@@ -167,6 +182,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
       return;
     }
     if (e.t === 'done') {
+      setPhase(null);
       setBusy(false);
       stopRead.current = null;
       setItems((prev) =>
@@ -203,6 +219,8 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
     lastSent.current = text;
     setInput('');
     setBusy(true);
+    setPhase({ label: 'Thinking', since: Date.now() });
+    setNow(Date.now());
     stopRead.current = streamChat(text, apply);
   };
 
@@ -216,6 +234,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
       stopRead.current = null;
     }
     setItems((prev) => prev.map((it) => (it.kind === 'assistant' ? { ...it, streaming: false } : it)));
+    setPhase(null);
     setBusy(false);
   };
 
@@ -240,7 +259,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
           if (it.kind === 'assistant')
             return (
               <div key={i} class={'msg assistant' + (it.streaming ? ' streaming' : '')}>
-                {it.text || (it.streaming ? '…' : '')}
+                {it.text ? <Markdown text={it.text} streaming={it.streaming} /> : it.streaming ? '…' : ''}
               </div>
             );
           if (it.kind === 'approval')
@@ -304,6 +323,7 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
           );
         })}
       </div>
+      {phase && <Working label={phase.label} since={phase.since} now={now} onStop={stop} />}
       <div class="bar-slot" style={{ height: barHeight + 'px' }}>{bar}</div>
       <div class="composer-wrap">
         {slash.open && <SlashMenu items={slash.items} index={slash.index} query={slash.query} onPick={pickSkill} onHover={setSlashIndex} />}

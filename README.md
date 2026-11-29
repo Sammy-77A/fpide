@@ -123,6 +123,12 @@ The SDK and CodeMirror are both dynamically imported, so an idle app pays neithe
 ## Features
 
 - File tree, CodeMirror editor with save (`Ctrl+S`), and an agent panel with streaming answers.
+- **Answers are rendered markdown** — GFM tables with borders and a header row, fenced code blocks, lists, quotes,
+  headings, inline code, links that open in a new tab. `marked` + `DOMPurify` load on the first answer (45 kB, lazy)
+  and every answer is sanitised before it reaches the DOM.
+- **A live working line** while a turn runs: rotating spinner, the current phase (`Thinking` → `Running bash` →
+  `Writing`), animated dots, elapsed seconds, and a `stop` control right there. It disappears the moment the answer
+  lands.
 - **Diff cards**: `edit` calls render pi's own diff (`-1 alpha` / `+1 ALPHA` / ` 2 beta`); `write` calls render the new file as additions. File changes open expanded, shell noise stays collapsed.
 - **Stop**: the Send button becomes Stop while a turn runs; it aborts the run server-side (`/api/abort` → `session.abort()`) and the transcript gets a `stopped` marker.
 - Model dropdown fed by the gateway's live catalog.
