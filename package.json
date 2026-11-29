@@ -1,0 +1,33 @@
+{
+  "name": "fpide",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A small browser-hosted IDE with an AI panel powered by free-pi's models, paid for by the official FreePi ad bar.",
+  "scripts": {
+    "build": "vite build",
+    "serve": "node --import tsx server/index.ts",
+    "start": "npm run build && npm run serve",
+    "dev": "vite",
+    "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-shortcut.ps1",
+    "launch": "node scripts/launch.mjs"
+  },
+  "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.2",
+    "@codemirror/lang-json": "^6.0.1",
+    "@codemirror/lang-markdown": "^6.3.1",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/theme-one-dark": "^6.1.2",
+    "@codemirror/view": "^6.35.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "codemirror": "^6.0.1",
+    "preact": "^10.25.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.9.3",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
