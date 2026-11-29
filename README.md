@@ -2,6 +2,17 @@
 
 A small, RAM-frugal IDE in your browser: file tree, code editor, and an AI panel running **free-pi's free models** — paid for by free-pi's own ad bar, embedded exactly as their official DeepSeek Harness plugin does.
 
+MIT licensed.
+
+## Requirements
+
+| | |
+|---|---|
+| Node.js | **22.15 or newer** (24 recommended). `node -v` before blaming the app. |
+| Browser | **Chromium** — Chrome, Edge, Brave or Arc. Firefox and Safari cannot report whether the ad bar is covered, so free-pi refuses model calls there. |
+| free-pi account | A GitHub sign-in on the FreePi bar, once per browser. The models and the daily allowance are free. |
+| Windows | The native folder picker (`Shell.Application.BrowseForFolder`) and the desktop shortcut are Windows-only. The rest runs anywhere. |
+
 ```
 npm install
 npm start          # builds the client, then serves on http://127.0.0.1:7420
@@ -128,6 +139,12 @@ Three separate things, none re-done at launch:
 
 So: open the shortcut, the bar is already signed in, the balance is already there. A *different* browser (or cleared
 site data) means signing in on the bar once more — that session belongs to the browser, not to the app.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). This project is not affiliated with free-pi; it is a third-party client for
+free-pi's gateway, built to the same arrangement their official DeepSeek Harness plugin uses (an install key plus the
+officially hosted ad bar). free-pi's own terms still apply to the service.
 
 ## Known limits
 
