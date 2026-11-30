@@ -46,6 +46,8 @@ let runtimeCache: any = null;
 let sink: Sink | null = null;
 let busy = false;
 let servedNoted = '';
+/** Assistant text of the turn that is running right now, so a page reload mid-answer still shows it. */
+let liveText = '';
 
 const loadSdk = async () => {
   if (!sdkCache) sdkCache = await import('@earendil-works/pi-coding-agent');
@@ -148,8 +150,10 @@ function handleEvent(e: any): void {
   if (!sink) return;
   if (e.type === 'message_update') {
     const a = e.assistantMessageEvent;
-    if (a?.type === 'text_delta') sink({ t: 'text', v: a.delta });
-    else if (a?.type === 'thinking_delta') sink({ t: 'thinking', v: a.delta });
+    if (a?.type === 'text_delta') {
+      liveText += a.delta;
+      sink({ t: 'text', v: a.delta });
+    } else if (a?.type === 'thinking_delta') sink({ t: 'thinking', v: a.delta });
     return;
   }
   if (e.type === 'tool_execution_start') {
@@ -252,6 +256,7 @@ export async function chat(message: string, emit: Sink): Promise<void> {
   }
   busy = true;
   sink = emit;
+  liveText = '';
   setApprovalEmitter((e: ApprovalRequest) => emit({ t: 'approval', id: e.id, tool: e.tool, summary: e.summary }));
   try {
     const r = await ensureSession((v) => emit({ t: 'notice', v }));
@@ -263,6 +268,7 @@ export async function chat(message: string, emit: Sink): Promise<void> {
     setApprovalEmitter(null);
     sink = null;
     busy = false;
+    liveText = '';
     emit({ t: 'done' });
   }
 }
@@ -293,13 +299,97 @@ export async function setModel(id: string): Promise<string> {
 }
 
 /** A compact transcript so a reload (or a session switch) shows what happened. Text only. */
-export async function transcript(): Promise<Array<{ role: string; text: string }>> {
-  if (!rt?.session) return [];
-  const messages: any[] = rt.session.messages ?? [];
+export async function transcript(): Promise<{ messages: Array<{ role: string; text: string; streaming?: boolean }>; busy: boolean }> {
+  const messages: Array<{ role: string; text: string; streaming?: boolean }> = rt?.session ? fromRuntime() : await fromDisk();
+  // A reload during a turn gets the answer so far; the panel polls until the turn ends.
+  if (busy && liveText.trim()) messages.push({ role: 'assistant', text: liveText.slice(0, 20000), streaming: true });
+  return { messages, busy };
+}
+
+function fromRuntime(): Array<{ role: string; text: string }> {
+  const messages: any[] = rt?.session?.messages ?? [];
   return messages
     .filter((m) => m?.role === 'user' || m?.role === 'assistant')
     .map((m) => ({ role: m.role, text: textOf(m).slice(0, 20000) }))
     .filter((m) => m.text.length > 0);
+}
+
+/**
+ * Read the newest session file for this workspace straight off disk.
+ *
+ * Without this, a page load before any turn in *this server process* got an empty transcript — which is what made the
+ * conversation look like it vanished after a restart — and building the runtime just to read history costs ~65 MB.
+ */
+async function fromDisk(): Promise<Array<{ role: string; text: string }>> {
+  const file = await newestSessionFile();
+  if (!file) return [];
+  try {
+    const raw = await fs.promises.readFile(file, 'utf8');
+    const lines = raw.split('\n').filter(Boolean);
+    const out: Array<{ role: string; text: string }> = [];
+    for (const line of lines) {
+      let record: any;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue; // a half-written last line is normal while a turn is running
+      }
+      if (record?.type !== 'message') continue;
+      const message = record.message;
+      if (message?.role !== 'user' && message?.role !== 'assistant') continue;
+      const text = textOf(message).trim();
+      if (text) out.push({ role: message.role, text: text.slice(0, 20000) });
+    }
+    return out.slice(-400);
+  } catch {
+    return [];
+  }
+}
+
+/** Newest session file whose header says it belongs to this workspace. */
+async function newestSessionFile(): Promise<string | null> {
+  const found: Array<{ file: string; mtime: number }> = [];
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory() && depth < 2) await walk(abs, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+        try {
+          const stat = await fs.promises.stat(abs);
+          found.push({ file: abs, mtime: stat.mtimeMs });
+        } catch {
+          /* raced with a delete */
+        }
+      }
+    }
+  };
+
+  await walk(SESSIONS_DIR, 0);
+  if (!found.length) return null;
+  found.sort((a, b) => b.mtime - a.mtime);
+
+  const workspace = root();
+  for (const candidate of found.slice(0, 20)) {
+    try {
+      const handle = await fs.promises.open(candidate.file, 'r');
+      const buffer = Buffer.alloc(2048);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      await handle.close();
+      const firstLine = buffer.subarray(0, bytesRead).toString('utf8').split('\n')[0];
+      const header = JSON.parse(firstLine);
+      if (!header?.cwd || path.resolve(String(header.cwd)) === path.resolve(workspace)) return candidate.file;
+    } catch {
+      /* unreadable or still being written */
+    }
+  }
+  return null;
 }
 
 export async function listSessions(): Promise<SessionSummary[]> {

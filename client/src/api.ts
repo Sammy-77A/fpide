@@ -69,7 +69,8 @@ export async function pickWorkspace(): Promise<{ cancelled: boolean; root?: stri
 
 export const getTree = (p: string) => jget<{ path: string; entries: Entry[] }>(`/api/tree?path=${encodeURIComponent(p)}`);
 export const getFile = (p: string) => jget<{ path: string; content: string; binary: boolean; size: number }>(`/api/file?path=${encodeURIComponent(p)}`);
-export const getTranscript = () => jget<{ messages: Array<{ role: string; text: string }> }>('/api/transcript');
+export const getTranscript = () =>
+  jget<{ messages: Array<{ role: string; text: string; streaming?: boolean }>; busy: boolean }>('/api/transcript');
 
 export async function putFile(path: string, content: string) {
   const r = await fetch('/api/file', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, content }) });

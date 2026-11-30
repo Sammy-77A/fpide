@@ -174,7 +174,7 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse(await readBody(req));
       return json(res, 200, { cancelled: false, ...(await switchWorkspace(String(body.path ?? ''))) });
     }
-    if (url.pathname === '/api/transcript') return json(res, 200, { messages: await transcript() });
+    if (url.pathname === '/api/transcript') return json(res, 200, await transcript());
     if (url.pathname === '/api/model' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       return json(res, 200, { model: await setModel(String(body.id ?? '')) });

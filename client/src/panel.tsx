@@ -80,14 +80,41 @@ export function Panel({ barHeight, bar, modelLabel, skills }: Props) {
   const slash = slashState(input, skills, slashIndex);
 
   useEffect(() => {
-    getTranscript()
-      .then((r) => {
-        if (!r.messages.length) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    /**
+     * Show what the session already contains. If a turn is running (started before this page loaded, or by another
+     * tab) keep asking, so the answer appears instead of a frozen half-answer.
+     */
+    const load = async (adopt: boolean) => {
+      const r = await getTranscript().catch(() => null);
+      if (!alive || !r) return;
+      if ((adopt || !r.busy) && r.messages.length) {
         setItems(
-          r.messages.map((m) => (m.role === 'user' ? { kind: 'user', text: m.text } : { kind: 'assistant', text: m.text, streaming: false })),
+          r.messages.map((m) =>
+            m.role === 'user'
+              ? { kind: 'user', text: m.text }
+              : { kind: 'assistant', text: m.text, streaming: Boolean((m as { streaming?: boolean }).streaming) },
+          ),
         );
-      })
-      .catch(() => undefined);
+      }
+      if (r.busy && !stopRead.current) {
+        setBusy(true);
+        // A turn that is already running looks the same as one this page started, so keep the status line honest.
+        setPhase((current) => current ?? { label: 'Writing', since: Date.now() });
+        timer = setTimeout(() => load(false), 1200);
+      } else if (!r.busy) {
+        setBusy(false);
+        setPhase(null);
+      }
+    };
+
+    void load(true);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {

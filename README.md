@@ -169,9 +169,14 @@ officially hosted ad bar). free-pi's own terms still apply to the service.
 - One turn at a time; no image input, no streaming diff previews before a write is applied.
 - Rebuilding the client no longer breaks an open page (old hashed chunks are kept and the editor reloads itself once),
   but a *server* restart still ends any turn in flight — the panel then says so and offers **Retry**.
+- Tool cards and diffs are not restored with the transcript, so a reloaded conversation shows the prose without the
+  commands that produced it.
 - A session file only exists once it has a message; an untouched new session is listed from memory and disappears if
   the server restarts before you send anything.
-- Transcript restored on reload or resume is text-only (tool cards and diffs are not replayed).
+- Transcripts are restored **text only** — your messages and the replies, not the tool cards or diffs. They come back
+  on a refresh, after a **server restart** (the newest session file for the workspace is read straight off disk, so no
+  agent runtime has to start just to show history), and even in the middle of an answer: the panel re-attaches to the
+  running turn, shows the text so far as *streaming*, and keeps asking until the turn ends.
 - Tabs are per page load: there is no "restore what was open" yet, and switching tabs remounts the editor, so undo
   history and cursor position start fresh for that tab (the text itself is kept).
 - The gateway allows one request per session at a time (`429 concurrent`); the panel simply waits its turn.
