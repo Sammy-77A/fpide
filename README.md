@@ -73,6 +73,16 @@ popover offers a one-click **Link account** (GitHub device code, the same flow t
 (`Shell.Application.BrowseForFolder`, owned by a topmost hidden form so it opens in front of the browser). Switching
 rebinds the tree, the session list and the agent, and the choice is saved to `~/.fpide/settings.json`.
 
+**Files.** Right-click anything in the tree for **New file**, **New folder**, **Rename** and **Delete** (the two
+buttons in the tree header create at the workspace root). Names are edited in place — `Enter` commits, `Esc`
+cancels. Everything stays inside the workspace: absolute paths, `..` and `.git` are refused by the server, and a
+delete asks first. A file created here opens straight away.
+
+**Tabs.** Opening a file adds a tab instead of replacing the editor. The dot on a tab means unsaved changes, and it
+survives switching tabs — the draft lives in the tab, not in the editor, and *dirty* is decided by comparing the draft
+with what is on disk. `Ctrl+S` saves, `Ctrl+W` closes, `Ctrl+Tab` / `Ctrl+Shift+Tab` cycle, middle-click closes.
+Renaming or deleting a file updates or closes its tab, and renaming a folder rewrites the paths of the tabs under it.
+
 **Layout.** Drag the 5px bars between the panes to resize the file tree and the agent panel (double-click a bar to
 reset; widths and the tree's collapsed state persist in `localStorage`). The ☰ button in the header — or `Ctrl+B` —
 collapses the file tree entirely when you want the whole window for code.
@@ -122,7 +132,7 @@ The SDK and CodeMirror are both dynamically imported, so an idle app pays neithe
 
 ## Features
 
-- File tree, CodeMirror editor with save (`Ctrl+S`), and an agent panel with streaming answers.
+- File tree with create/rename/delete, tabs with per-tab drafts and save (`Ctrl+S`), and an agent panel with streaming answers.
 - **Answers are rendered markdown** — GFM tables with borders and a header row, fenced code blocks, lists, quotes,
   headings, inline code, links that open in a new tab. `marked` + `DOMPurify` load on the first answer (45 kB, lazy)
   and every answer is sanitised before it reaches the DOM.
@@ -162,4 +172,6 @@ officially hosted ad bar). free-pi's own terms still apply to the service.
 - A session file only exists once it has a message; an untouched new session is listed from memory and disappears if
   the server restarts before you send anything.
 - Transcript restored on reload or resume is text-only (tool cards and diffs are not replayed).
+- Tabs are per page load: there is no "restore what was open" yet, and switching tabs remounts the editor, so undo
+  history and cursor position start fresh for that tab (the text itself is kept).
 - The gateway allows one request per session at a time (`429 concurrent`); the panel simply waits its turn.

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GATEWAY, PORT, VERSION, root } from './config.ts';
 import { installIdOf, loadInstallSecret } from './install.ts';
-import { PathError, listDir, readFile, writeFile } from './fsops.ts';
+import { PathError, createNode, deleteNode, listDir, readFile, renameNode, writeFile } from './fsops.ts';
 import { fetchCatalog } from './models.ts';
 import { abortRun, activeSessionId, chat, currentModel, currentThinking, deleteSession, disposeAgent, forkSession, isBusy, listSessions, newSession, openSession, renameSession, setModel, setThinking, transcript } from './agent.ts';
 import { decideApproval } from './approvals.ts';
@@ -92,6 +92,18 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/file' && req.method === 'PUT') {
       const body = JSON.parse(await readBody(req));
       return json(res, 200, await writeFile(String(body.path ?? ''), String(body.content ?? '')));
+    }
+    if (url.pathname === '/api/node/create' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      return json(res, 200, await createNode(String(body.path ?? ''), Boolean(body.dir)));
+    }
+    if (url.pathname === '/api/node/rename' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      return json(res, 200, await renameNode(String(body.from ?? ''), String(body.to ?? '')));
+    }
+    if (url.pathname === '/api/node/delete' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      return json(res, 200, await deleteNode(String(body.path ?? '')));
     }
     if (url.pathname === '/api/abort' && req.method === 'POST') {
       const stopped = await abortRun();
@@ -196,6 +208,17 @@ const server = http.createServer(async (req, res) => {
     return await serveStatic(req, res, url.pathname);
   } catch (error: any) {
     if (error instanceof PathError) return json(res, 400, { error: error.message });
+    // Filesystem refusals are the user's problem to fix, not a server fault: report them as bad input.
+    const fsMessage: Record<string, string> = {
+      ENOENT: 'No such file or folder (it may have just been deleted)',
+      EEXIST: 'Something with that name already exists',
+      EACCES: 'Permission denied by the operating system',
+      EPERM: 'Permission denied by the operating system',
+      EBUSY: 'That file is in use by another program',
+      EISDIR: 'That is a folder',
+      ENOTDIR: 'Part of that path is a file',
+    };
+    if (error?.code && fsMessage[error.code]) return json(res, 400, { error: fsMessage[error.code] });
     const message = String(error?.message ?? error);
     if (!res.headersSent) return json(res, 500, { error: message });
     try {

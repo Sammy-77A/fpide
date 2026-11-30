@@ -187,6 +187,13 @@ export async function decideApproval(id: string, allow: boolean) {
 export const forkSession = (id?: string) => post<{ id: string }>('/api/sessions/fork', id ? { id } : {});
 export const deleteSession = (id: string) => post<{ deleted: boolean }>('/api/sessions/delete', { id });
 
+/** Create an empty file (dir: false) or a folder. Refuses to overwrite. */
+export const createNode = (path: string, dir: boolean) => post<{ path: string; dir: boolean }>('/api/node/create', { path, dir });
+/** Rename or move a file/folder. `to` is a workspace-relative path. */
+export const renameNode = (from: string, to: string) => post<{ from: string; to: string; dir: boolean }>('/api/node/rename', { from, to });
+/** Delete a file, or a folder and everything under it. */
+export const deleteNode = (path: string) => post<{ path: string; dir: boolean }>('/api/node/delete', { path });
+
 export async function startBalanceSignIn() {
   const r = await fetch('/api/account/signin/start', { method: 'POST' });
   const body = await r.json().catch(() => ({}));

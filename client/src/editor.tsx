@@ -38,24 +38,31 @@ function loadCm(): Promise<Cm> {
 type Props = {
   path: string;
   content: string;
+  /** What is on disk; a draft that differs from it is dirty. */
+  savedContent: string;
   binary: boolean;
   onSave: (content: string) => Promise<void>;
-  onDirty: (dirty: boolean) => void;
+  /** Called on every edit so the tab keeps the draft and switching tabs never drops it. */
+  onChange?: (content: string) => void;
 };
 
-export function Editor({ path, content, binary, onSave, onDirty }: Props) {
+export function Editor({ path, content, savedContent, binary, onSave, onChange }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<any>(null);
   const [state, setState] = useState<SaveState>('clean');
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(content);
+  /** What is on disk. Dirty is decided by comparing against it, so remounting a tab cannot lie about it. */
+  const saved = useRef(savedContent);
 
+  // The document belongs to this component; `content` is the buffer it starts from. Rebuilding the view on every
+  // keystroke (because the parent stored the draft) would reset the cursor, so this only runs per path.
   useEffect(() => {
     latest.current = content;
-    setState('clean');
+    saved.current = savedContent;
+    setState(content === savedContent ? 'clean' : 'dirty');
     setError(null);
-    onDirty(false);
-  }, [path, content]);
+  }, [path]);
 
   useEffect(() => {
     if (binary || !host.current) return;
@@ -73,9 +80,10 @@ export function Editor({ path, content, binary, onSave, onDirty }: Props) {
             ...langFor(path),
             EditorView.updateListener.of((u: any) => {
               if (!u.docChanged) return;
-              latest.current = u.state.doc.toString();
-              setState('dirty');
-              onDirty(true);
+              const text = u.state.doc.toString();
+              latest.current = text;
+              setState(text === saved.current ? 'clean' : 'dirty');
+              onChange?.(text);
             }),
           ],
           parent: host.current,
@@ -107,8 +115,8 @@ export function Editor({ path, content, binary, onSave, onDirty }: Props) {
     setError(null);
     try {
       await onSave(latest.current);
+      saved.current = latest.current;
       setState('saved');
-      onDirty(false);
       setTimeout(() => setState((s) => (s === 'saved' ? 'clean' : s)), 1500);
     } catch (e: any) {
       setState('error');

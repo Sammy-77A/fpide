@@ -20,7 +20,9 @@ import { SettingsMenu } from './settings';
 import { Sessions } from './sessions';
 import { ToastHost, toast } from './toast';
 
-type OpenFile = { path: string; content: string; binary: boolean };
+type Tab = { path: string; content: string; saved: string; binary: boolean };
+
+const isDirty = (t: Tab) => t.content !== t.saved;
 
 const DEFAULT_TREE = 240;
 const DEFAULT_PANEL = 584;
@@ -34,8 +36,8 @@ const storedNumber = (key: string, fallback: number) => {
 export function App() {
   const [env, setEnv] = useState<Env | null>(null);
   const [envError, setEnvError] = useState<string | null>(null);
-  const [file, setFile] = useState<OpenFile | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<string | null>(null);
   const [barHeight, setBarHeight] = useState(96);
   const [refreshKey, setRefreshKey] = useState(0);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -64,23 +66,64 @@ export function App() {
   }, [env?.root]);
 
   const open = useCallback(async (path: string) => {
+    setActive(path);
+    if (tabs.some((t) => t.path === path)) return;
     try {
       const f = await getFile(path);
-      setFile({ path: f.path, content: f.content, binary: f.binary });
+      setTabs((list) => [...list, { path: f.path, content: f.content, saved: f.content, binary: f.binary }]);
     } catch (e: any) {
-      setFile({ path, content: `Could not open: ${e?.message ?? e}`, binary: false });
+      setTabs((list) => [...list, { path, content: `Could not open: ${e?.message ?? e}`, saved: `Could not open: ${e?.message ?? e}`, binary: false }]);
     }
+  }, [tabs]);
+
+  const closeTab = useCallback((path: string) => {
+    setTabs((list) => {
+      const tab = list.find((t) => t.path === path);
+      if (tab && isDirty(tab) && !window.confirm(`${path} has unsaved changes.\n\nClose it anyway?`)) return list;
+      const next = list.filter((t) => t.path !== path);
+      setActive((current) => {
+        if (current !== path) return current;
+        const index = list.findIndex((t) => t.path === path);
+        return next[index]?.path ?? next[index - 1]?.path ?? null;
+      });
+      return next;
+    });
   }, []);
+
+  const activeTab = useMemo(() => tabs.find((t) => t.path === active) ?? null, [tabs, active]);
 
   const save = useCallback(
     async (content: string) => {
-      if (!file) return;
-      await putFile(file.path, content);
+      if (!activeTab) return;
+      await putFile(activeTab.path, content);
+      setTabs((list) => list.map((t) => (t.path === activeTab.path ? { ...t, content, saved: content } : t)));
       setRefreshKey((k) => k + 1);
-      toast('Saved ' + file.path);
+      toast('Saved ' + activeTab.path);
     },
-    [file],
+    [activeTab],
   );
+
+  /** Keep a typed draft in the tab, so switching tabs never loses an unsaved buffer. */
+  const draft = useCallback((path: string, content: string) => {
+    setTabs((list) => list.map((t) => (t.path === path ? { ...t, content } : t)));
+  }, []);
+
+  const renamed = useCallback((from: string, to: string, dir: boolean) => {
+    const moved = (p: string) => {
+      if (!dir) return p === from ? to : p;
+      if (p === from) return to;
+      return p.startsWith(from + '/') ? to + p.slice(from.length) : p;
+    };
+    setTabs((list) => list.map((t) => ({ ...t, path: moved(t.path) })));
+    setActive((current) => (current ? moved(current) : current));
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const deleted = useCallback((path: string, dir: boolean) => {
+    setTabs((list) => list.filter((t) => !(t.path === path || (dir && t.path.startsWith(path + '/')))));
+    setActive((current) => (current && (current === path || (dir && current.startsWith(path + '/'))) ? null : current));
+    setRefreshKey((k) => k + 1);
+  }, []);
 
   const pickModel = useCallback(
     async (id: string) => {
@@ -107,8 +150,8 @@ export function App() {
         return;
       }
       setEnv((e) => (e ? { ...e, root: r.root! } : e));
-      setFile(null);
-      setDirty(false);
+      setTabs([]);
+      setActive(null);
       setRefreshKey((k) => k + 1);
       setPanelEpoch((k) => k + 1);
       setSessionsKey((k) => k + 1);
@@ -123,8 +166,8 @@ export function App() {
   const newSession = useCallback(async () => {
     try {
       await startNewSession();
-      setFile(null);
-      setDirty(false);
+      setTabs([]);
+      setActive(null);
       setPanelEpoch((k) => k + 1);
       setSessionsKey((k) => k + 1);
       toast('New session started');
@@ -136,8 +179,8 @@ export function App() {
   const resume = useCallback(async (id: string) => {
     try {
       await resumeSession(id);
-      setFile(null);
-      setDirty(false);
+      setTabs([]);
+      setActive(null);
       setPanelEpoch((k) => k + 1);
       setSessionsKey((k) => k + 1);
       toast('Resumed session');
@@ -147,7 +190,8 @@ export function App() {
   }, []);
 
   const forked = useCallback(() => {
-    setFile(null);
+    setTabs([]);
+    setActive(null);
     setPanelEpoch((k) => k + 1);
     setSessionsKey((k) => k + 1);
   }, []);
@@ -177,16 +221,34 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-        const target = e.target as HTMLElement | null;
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'b') {
+        if (typing) return;
         e.preventDefault();
         toggleTree();
+        return;
+      }
+      // Ctrl+W closes the current tab; Ctrl+Tab / Ctrl+Shift+Tab walk the strip.
+      if ((key === 'w' || key === 'tab') && tabs.length) {
+        e.preventDefault();
+        if (key === 'w' && active) {
+          closeTab(active);
+          return;
+        }
+        const index = tabs.findIndex((t) => t.path === active);
+        const step = e.shiftKey ? -1 : 1;
+        const next = tabs[(index + step + tabs.length) % tabs.length];
+        if (next) setActive(next.path);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleTree]);
+  }, [toggleTree, tabs, active, closeTab]);
 
   const modelLabel = useMemo(() => {
     if (!env) return '';
@@ -248,7 +310,7 @@ export function App() {
       <div class="main" style={{ gridTemplateColumns: treeOpen ? `${treeW}px 5px minmax(0, 1fr) 5px ${panelW}px` : `minmax(0, 1fr) 5px ${panelW}px` }}>
         {treeOpen && (
           <div class="left">
-            <Tree root={env.root} onOpen={open} activePath={file?.path ?? null} refreshKey={refreshKey} />
+            <Tree root={env.root} onOpen={open} activePath={active} refreshKey={refreshKey} onRenamed={renamed} onDeleted={deleted} />
             <Sessions
               refreshKey={sessionsKey + refreshKey}
               onNew={newSession}
@@ -260,8 +322,17 @@ export function App() {
         )}
         {treeOpen && <Splitter onDelta={resizeTree} onReset={() => setTreeW(DEFAULT_TREE)} label="Resize the file tree" />}
         <div class="center">
-          {file ? (
-            <Editor path={file.path} content={file.content} binary={file.binary} onSave={save} onDirty={setDirty} />
+          {tabs.length > 0 && <TabStrip tabs={tabs} active={active} onPick={setActive} onClose={closeTab} />}
+          {activeTab ? (
+            <Editor
+              key={activeTab.path}
+              path={activeTab.path}
+              content={activeTab.content}
+              savedContent={activeTab.saved}
+              binary={activeTab.binary}
+              onSave={save}
+              onChange={(content) => draft(activeTab.path, content)}
+            />
           ) : (
             <EmptyEditor root={env.root} />
           )}
@@ -275,8 +346,49 @@ export function App() {
           bar={<FreePiBar installId={env.installId} version={env.version} onHeight={setBarHeight} />}
         />
       </div>
-      {dirty && <div class="unsaved">unsaved changes</div>}
       <ToastHost />
+    </div>
+  );
+}
+
+/** Open files, one tab each. The dot means unsaved changes. */
+function TabStrip({ tabs, active, onPick, onClose }: { tabs: Tab[]; active: string | null; onPick: (p: string) => void; onClose: (p: string) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+
+  // Keep the active tab in view when it is opened from the keyboard or the tree.
+  useEffect(() => {
+    const el = strip.current?.querySelector('.tab.active') as HTMLElement | null;
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
+
+  const nameOf = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+
+  return (
+    <div class="tabs" ref={strip}>
+      {tabs.map((t) => (
+        <div
+          key={t.path}
+          class={'tab' + (t.path === active ? ' active' : '') + (isDirty(t) ? ' dirty' : '')}
+          title={t.path}
+          onClick={() => onPick(t.path)}
+          onAuxClick={(e) => {
+            if ((e as unknown as MouseEvent).button === 1) onClose(t.path);
+          }}
+        >
+          {isDirty(t) && <span class="dot" aria-label="unsaved">●</span>}
+          <span class="tab-name">{nameOf(t.path)}</span>
+          <button
+            class="tab-x"
+            title={'Close ' + t.path}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose(t.path);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
